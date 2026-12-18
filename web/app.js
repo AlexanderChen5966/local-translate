@@ -118,6 +118,45 @@ function showSegment(s) {
     `${fmtTime(s.start)}–${fmtTime(s.end)}` +
     (s.lag != null ? `｜落後 ${s.lag.toFixed(1)} 秒` : "") +
     (s.revises != null ? "｜↻ 修正上一句" : "");
+  syncPip();
+}
+
+// 浮動字幕（B1）：Document Picture-in-Picture 開一個置頂小視窗，放一份「目前字幕」的複本。
+// 原頁面的 #current 不搬走，兩邊各顯示一份。
+let pipWin = null;
+
+function syncPip() {
+  if (pipWin) pipWin.document.body.replaceChildren($("#current").cloneNode(true));
+}
+
+async function togglePip() {
+  if (pipWin) {
+    pipWin.close();
+    return;
+  }
+  try {
+    pipWin = await documentPictureInPicture.requestWindow({ width: 640, height: 240 });
+  } catch (e) {
+    addLog(`浮動字幕開不起來：${e.message}`, "error");
+    return;
+  }
+  const link = pipWin.document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = new URL("style.css", location.href).href;
+  pipWin.document.head.append(link);
+  pipWin.document.title = "字幕";
+  pipWin.document.body.classList.add("pip");
+  syncPip();
+  $("#pip").textContent = "關閉浮動字幕";
+  pipWin.addEventListener("pagehide", () => {
+    pipWin = null;
+    $("#pip").textContent = "浮動字幕";
+  });
+}
+
+if ("documentPictureInPicture" in window) {
+  $("#pip").hidden = false;
+  $("#pip").addEventListener("click", togglePip);
 }
 
 // 配音狀態標在歷史字幕那一行的最前面

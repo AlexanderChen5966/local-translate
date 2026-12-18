@@ -154,3 +154,14 @@ select {
   padding: 2px 10px; font-size: 12px; background: var(--line); color: var(--text);
 }
 .history .replay:hover { background: var(--accent); color: var(--bg); }
+
+/* 浮動字幕（Document Picture-in-Picture 視窗） */
+.controls #pip { padding: 6px 14px; }
+body.pip { height: 100vh; display: flex; }
+body.pip .current {
+  flex: 1; min-height: 0; overflow: auto;
+  border: 0; border-radius: 0; padding: 12px 16px;
+}
+body.pip .current .target { font-size: clamp(18px, min(6vw, 14vh), 40px); }
+body.pip .current .source { font-size: clamp(12px, 2.6vw, 18px); margin-top: 4px; }
+body.pip .current .meta { font-size: 12px; margin-top: 4px; }
