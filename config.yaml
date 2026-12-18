@@ -21,6 +21,7 @@ merge:                       # 前一段沒講完時，下一段到了就合起�
   short_s: 2.5               # 比這個短、字數又少的片段（常是半句），就算有句號也當成沒講完
   short_words: 6
   short_chars: 12
+  follow: false              # 接續翻譯：超過合併上限時只翻新的一段、告訴模型接在上一句後面（實測好壞參半，先關掉）
 vad:
   threshold: 0.5
   min_silence_ms: 500

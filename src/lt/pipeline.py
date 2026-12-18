@@ -58,6 +58,8 @@ class MergeConfig:
     short_s: float = 2.5          # 比這個短的片段……
     short_words: int = 6          # ……而且字數很少，就算有句號也當成沒講完（常是半句）
     short_chars: int = 12         # 日文用字元數
+    follow: bool = False          # 接著上一句講、但超過合併上限時，只翻新的一段，告訴模型它接在上一句後面
+                                  # （C3 實測 qwen3:8b 好壞參半：會翻錯語序、亂加連接詞，所以預設關掉）
 
 
 END_MARKS = (".", "?", "!", "。", "？", "！", "」", "』", '"')
@@ -159,13 +161,17 @@ class Pipeline:
         self.next_id += 1
         self.on_segment(out)
 
-    def _can_merge(self, seg: AudioSegment, text: str) -> bool:
-        m, g = self.merge, self.last_group
+    def _follows(self, seg: AudioSegment, text: str) -> bool:
+        """這段接著上一句講：上一句沒講完，或英文新的一段用小寫開頭，而且中間沒有停太久。"""
+        g = self.last_group
         # 英文新的一段用小寫開頭，表示接著上一句講（Whisper 常在切點加句號，光看上一句看不出來）
         continues = self.lang == "en" and text[:1].islower()
-        return (m.enabled and bool(g) and (self.last_incomplete or continues)
-                and len(g) < m.max_segments
-                and seg.start - g[-1].seg.end <= m.max_gap_s
+        return (self.merge.enabled and bool(g) and (self.last_incomplete or continues)
+                and seg.start - g[-1].seg.end <= self.merge.max_gap_s)
+
+    def _can_merge(self, seg: AudioSegment, text: str) -> bool:
+        m, g = self.merge, self.last_group
+        return (self._follows(seg, text) and len(g) < m.max_segments
                 and seg.end - g[0].seg.start <= m.max_duration_s)
 
     def _process(self, seg: AudioSegment) -> None:
@@ -183,7 +189,7 @@ class Pipeline:
             self._emit(out)
             return
 
-        previous = None
+        previous = follows = None
         if self._can_merge(seg, r.text):
             # 前一句沒講完：合起來重翻，取代前一句（上下文裡前一句的譯文也換掉）
             group = self.last_group + [_Part(seg, r.text)]
@@ -195,9 +201,14 @@ class Pipeline:
                 previous = self.context.pop()[1]  # 前半段上一次的譯文，給模型參考
         else:
             group = [_Part(seg, r.text)]
+            if self.merge.follow and self.context and self._follows(seg, r.text):
+                # 接著上一句講，但已經到合併上限：不重翻上一句，只翻這段，告訴模型它接在上一句後面
+                follows = self.context[-1]
+                out.notes.append("follows")
 
+        incomplete = looks_incomplete(r.text, seg.end - seg.start, self.lang, self.merge)
         t = time.monotonic()
-        tr = self.translator.translate(out.source, list(self.context), previous)
+        tr = self.translator.translate(out.source, list(self.context), previous, follows, incomplete)
         out.timing["translate"] = round(time.monotonic() - t, 2)
         out.target = tr.text
         out.notes += tr.notes
@@ -205,7 +216,7 @@ class Pipeline:
         out.lag = self._lag(seg.end)
 
         self.last_group, self.last_id = group, out.id
-        self.last_incomplete = looks_incomplete(r.text, seg.end - seg.start, self.lang, self.merge)
+        self.last_incomplete = incomplete
         self._emit(out)
 
     def _lag(self, video_time: float) -> float | None:
