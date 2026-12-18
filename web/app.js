@@ -139,9 +139,14 @@ function showTts(m) {
   }
   const [icon, text] = TTS_MARK[m.status] ?? ["?", m.status];
   mark.textContent = icon;
-  mark.title = m.status === "playing"
-    ? `${text}：合成 ${m.synth}s、長 ${m.duration}s${m.speed !== 1 ? `、${m.speed} 倍速` : ""}`
-    : text;
+  if (m.status === "playing") {
+    mark.title = `${text}：合成 ${m.synth}s、長 ${m.duration}s${m.speed !== 1 ? `、${m.speed} 倍速` : ""}`
+      + (m.spoken ? `\n念精簡版（改寫 ${m.condense}s）：${m.spoken}` : "");
+  } else if (m.status !== "done" || !mark.title.startsWith(TTS_MARK.playing[1])) {
+    mark.title = text;
+  } else {
+    mark.title = mark.title.replace(TTS_MARK.playing[1], text); // 念完後保留合成資訊
+  }
   mark.dataset.status = m.status;
 }
 

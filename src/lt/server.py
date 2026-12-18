@@ -12,6 +12,7 @@ WebSocket /ws
               {"type": "segment", ...Segment 的欄位}（revises 不是 null 時要取代那一句）
               {"type": "summary", ...}
               {"type": "tts", "id": ..., "status": "queued|playing|done|dropped|replaced|skipped|error", ...}
+              （playing 時有 speed、synth、duration；念的是精簡版時另有 spoken、condense）
 """
 from __future__ import annotations
 
@@ -171,11 +172,16 @@ class Hub:
             self.set_state("running")
             if self.tts_on:
                 self.configure_tts()  # 套用最新的設定（聲音、輸出裝置）
+            self.speaker.condense = getattr(translator, "condense", None)  # 配音精簡版（config 的 tts.condense）
+            self.speaker.reset_stats()
             summary = session.run(asr, translator, self.on_segment, stop)
             self.send({**summary, "log": str(session.out_path.relative_to(ROOT))})
+            if msg := self.speaker.summary():
+                self.log(msg)
         except Exception as e:  # 錄音裝置找不到等等，顯示在網頁上
             self.log(f"{type(e).__name__}: {e}", "error")
         finally:
+            self.speaker.condense = None
             self.set_state("idle")
 
 

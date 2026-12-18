@@ -34,6 +34,7 @@ tts:                         # 配音（網頁的「配音」開關打開時才�
   engine: kokoro             # kokoro 或 say（macOS 內建）
   voice: zf_001              # kokoro：zf_001 這種編號的是 v1.1-zh（念得出夾雜的英文）、zf_xiaobei 這種是 v1.0；say：Meijia 等
   output_device: ""          # 播到哪個裝置；空白＝系統預設輸出（是多重輸出裝置時，改用之前看到的實體預設輸出；實際用哪個看「模型與環境」頁）
-  speedup_after: 2           # 連這句在內排隊超過幾句，就念快一點
-  speedup: 1.2
+  speed_by_queue: {2: 1.1, 3: 1.3}  # 連這句在內排隊幾句以上，就念快幾倍（取符合的最大一級）
   max_queue: 4               # 排隊超過幾句就丟掉最舊的
+  condense: true             # 配音念精簡版：先請翻譯模型改寫成短約三成的口語再念，字幕仍顯示完整版
+  condense_min_chars: 20     # 比這個短的句子直接念，不精簡
