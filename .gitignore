@@ -1,0 +1,22 @@
+# Python／uv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# 下載的 YouTube 音訊（有版權，只在本機練習用，不散布）
+media/
+
+# 每次執行的紀錄（內含影片逐字稿與譯文）
+runs/
+
+# 編輯器與系統檔
+.idea/
+.vscode/
+.DS_Store
+
+# 機密設定（目前沒有，預先排除）
+.env
+.env.*

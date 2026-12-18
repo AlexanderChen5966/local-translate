@@ -1,0 +1,33 @@
+asr:                         # 依影片語言選 ASR（比較結果見 README）
+  en:
+    engine: mlx_whisper
+    model: mlx-community/whisper-large-v3-turbo
+  ja:
+    engine: parakeet
+    model: mlx-community/parakeet-tdt_ctc-0.6b-ja
+translate:
+  engine: ollama
+  model: qwen3:8b            # 固定使用，本機上限
+  host: http://localhost:11434
+  context_sentences: 3       # 附上前幾句當上下文
+  temperature: 0.2
+  num_predict: 256
+  keep_alive: 30m
+merge:                       # 前一段沒講完時，下一段到了就合起來重翻、取代前一句
+  enabled: true
+  max_segments: 2            # 只合併「上一段＋這一段」，合併完就不再往下接，避免越翻越長
+  max_duration_s: 22.0       # 新聞每段常有 7～10 秒，15 秒會擋掉大部分合併
+  max_gap_s: 1.0             # 兩段之間停頓超過這麼久，就當成不同句子（被切開的半句，切點多半沒有停頓）
+  short_s: 2.5               # 比這個短、字數又少的片段（常是半句），就算有句號也當成沒講完
+  short_words: 6
+  short_chars: 12
+vad:
+  threshold: 0.5
+  min_silence_ms: 500
+  min_segment_s: 1.0
+  max_segment_s: 10.0
+  pad_ms: 200
+  long_segment_s: 5.0        # 一段超過這個長度後……
+  long_silence_ms: 200       # ……停頓這麼久就可以切，
+  dip_prob: 0.5              # ……或人聲機率一掉到這個值以下就切（新聞主播幾乎不停頓）
+# tts: 第二階段再加
