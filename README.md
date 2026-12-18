@@ -15,10 +15,12 @@
 | 第二階段 | 網頁字幕＋可開關的 TTS | ✅ 完成（`lt-web` 網頁字幕、「模型與環境」頁、配音；2026-12-18 使用者實測通過） |
 | 優化 A1～A3 | 配音跟上英文新聞：念精簡版、邊播邊合成、依排隊長度加速 | ✅ 完成（2026-12-18；回放 BBC 282 秒平均延遲 20.2s → 5.6s、丟句 2 → 0，使用者實測有感） |
 | 優化 B1 | 浮動字幕視窗：字幕頁按「浮動字幕」開置頂小視窗，蓋在 YouTube 上看（只支援 Chrome、Edge） | ✅ 完成（2026-12-18 使用者實測效果不錯） |
+| 優化 B2 | 匯出 SRT：停止後字幕頁顯示下載連結（只有譯文／譯文＋原文），也可用 `scripts/to_srt.py` 轉舊紀錄 | ✅ 完成（2026-12-18 使用者實測） |
+| 優化 B4 | 字級滑桿、「只顯示譯文」：套用到目前字幕和浮動字幕，記在瀏覽器 | ✅ 完成（2026-12-18 使用者實測） |
 
 ### 下次從這裡繼續
 
-（2026-12-18 的狀態：第二階段與優化 A1～A3、B1 完成，使用者實測通過，已 commit 並 push；下一個題目還沒選）
+（2026-12-18 的狀態：第二階段與優化 A1～A3、B1、B2、B4 完成（B3 自動判斷語言暫不做），使用者實測通過，已 commit 並 push；下一個題目還沒選）
 
 **第二階段已確認的做法**（2026-12-18 使用者確認）：
 - 聲音來源用 **B**：沿用 `--live`，YouTube 照常在瀏覽器播，不嵌入播放器（原規劃 A 的「跟著播放位置」「原音調小 20%」都不做）。
@@ -26,6 +28,7 @@
 - 步驟：2-0 抽出 `session.py` ✅／2-1 `server.py` ✅／2-2 網頁字幕 ✅／2-3 模型與環境頁 ✅／2-4 TTS 介面（Kokoro、`say`）✅／2-5 配音開關＋後端播放佇列 ✅／2-6 比較 TTS ✅（預設改用 Kokoro v1.1-zh 的 `zf_001`）。
 - **優化 A1～A3**（配音跟不上英文新聞）✅ 完成：念精簡版、邊播邊合成、依排隊長度加速（2026-12-18 回放跑分通過、使用者實測有感；實驗紀錄在本機 `runs/experiments/2026-12-18_A1-A3.md`）。
 - **優化 B1**（浮動字幕視窗）✅ 完成：Document Picture-in-Picture 開置頂小視窗，放一份目前字幕的複本，原頁面不變；字幕頁的分頁關掉或重新整理時小視窗會一起關（2026-12-18 使用者實測）。
+- **優化 B2、B4** ✅ 完成：SRT 不輸出被修正取代、略過的句子，時間從按「開始」算起（即時擷取不是影片時間）；字級、只顯示譯文不影響歷史字幕（2026-12-18 使用者實測）。B3 暫不做。
 - **下一步**：還沒決定。其他優化與調教的候選清單在 `優化建議.md`；其他練習題目在 `其他地端練習範例.md`。
 
 - 和規劃不同的地方整理在 `技術規劃.md` 第 15 節。
@@ -190,11 +193,12 @@ src/lt/
 ├── pipeline.py       背景執行緒做 ASR＋翻譯，計算落後秒數
 ├── session.py        一次翻譯工作：聲音來源 → 切段 → pipeline → JSONL（CLI 和網頁共用，可從外部停止）
 ├── cli.py            第一階段入口（lt-cli）
-├── server.py         第二階段入口（lt-web）：FastAPI＋WebSocket、/api/* 給「模型與環境」頁
+├── server.py         第二階段入口（lt-web）：FastAPI＋WebSocket、/api/* 給「模型與環境」頁、/api/srt 下載字幕
+├── srt.py            執行紀錄（JSONL）轉 SRT
 ├── env.py            Ollama 啟動／載入、ASR 模型清單與寫回 config、BlackHole 檢查、配音裝置
 └── tts/              kokoro_tts.py、macos_say.py（共用 synthesize 介面）、speaker.py（配音播放佇列）
 web/                  index.html、app.js（字幕）、env.js（模型與環境）、style.css，不用前端框架
 config.yaml           模型與切段參數
 glossary.yaml         名詞表（原文 → 譯文）
-scripts/              run_asr_compare.sh（跑全部比較）、compare.py（產生對照表）、compare_tts.py（比較 TTS）、bench_tts_queue.py（配音佇列跑分）、test_speaker.py（配音佇列行為測試）
+scripts/              run_asr_compare.sh（跑全部比較）、compare.py（產生對照表）、compare_tts.py（比較 TTS）、bench_tts_queue.py（配音佇列跑分）、test_speaker.py（配音佇列行為測試）、to_srt.py（紀錄轉 SRT）
 ```
