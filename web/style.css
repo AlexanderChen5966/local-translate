@@ -81,7 +81,7 @@ button:disabled { background: var(--line); color: var(--muted); opacity: 0.6; cu
   min-height: 150px;
 }
 .current p { margin: 0; }
-.current .target { font-size: 28px; line-height: 1.45; font-weight: 600; }
+.current .target { font-size: calc(28px * var(--sub-scale, 1)); line-height: 1.45; font-weight: 600; }
 .current .source { color: var(--muted); margin-top: 8px; }
 .current .meta { color: var(--muted); font-size: 13px; margin-top: 8px; }
 .current.empty .target { color: var(--muted); font-size: 18px; font-weight: 400; }
@@ -162,6 +162,17 @@ body.pip .current {
   flex: 1; min-height: 0; overflow: auto;
   border: 0; border-radius: 0; padding: 12px 16px;
 }
-body.pip .current .target { font-size: clamp(18px, min(6vw, 14vh), 40px); }
-body.pip .current .source { font-size: clamp(12px, 2.6vw, 18px); margin-top: 4px; }
+body.pip .current .target { font-size: calc(clamp(18px, min(6vw, 14vh), 40px) * var(--sub-scale, 1)); }
+body.pip .current .source { font-size: calc(clamp(12px, 2.6vw, 18px) * var(--sub-scale, 1)); margin-top: 4px; }
 body.pip .current .meta { font-size: 12px; margin-top: 4px; }
+
+/* 字級、只顯示譯文（B4）；--sub-scale 由 app.js 設在 body */
+.view { display: inline-flex; align-items: center; gap: 14px; margin-left: auto; color: var(--muted); font-size: 14px; }
+.view label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.view input[type="range"] { width: 96px; accent-color: var(--accent); }
+.current .source { font-size: calc(16px * var(--sub-scale, 1)); }
+.target-only .current .source { display: none; }
+
+/* 匯出 SRT（B2） */
+.srt { margin: 0; color: var(--muted); font-size: 14px; display: flex; gap: 16px; }
+.srt a { color: var(--accent); }

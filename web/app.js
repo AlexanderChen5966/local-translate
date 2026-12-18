@@ -63,6 +63,7 @@ function handle(msg) {
     case "summary": {
       const avg = msg.lag_avg_s != null ? `，平均落後 ${msg.lag_avg_s}s、最多 ${msg.lag_max_s}s` : "";
       addLog(`完成：${msg.segments} 段（略過 ${msg.dropped}）${avg}；紀錄 ${msg.log}`);
+      showSrt(msg.log);
       break;
     }
   }
@@ -126,7 +127,43 @@ function showSegment(s) {
 let pipWin = null;
 
 function syncPip() {
-  if (pipWin) pipWin.document.body.replaceChildren($("#current").cloneNode(true));
+  if (!pipWin) return;
+  pipWin.document.body.replaceChildren($("#current").cloneNode(true));
+  applyView(pipWin.document.body);
+}
+
+// 字級、只顯示譯文（B4）：套在原頁面和浮動字幕，記在 localStorage
+const view = {
+  scale: Number(localStorage.getItem("subScale")) || 1,
+  targetOnly: localStorage.getItem("targetOnly") === "1",
+};
+
+function applyView(body) {
+  body.style.setProperty("--sub-scale", view.scale);
+  body.classList.toggle("target-only", view.targetOnly);
+}
+
+function setView() {
+  view.scale = Number($("#sub-scale").value);
+  view.targetOnly = $("#target-only").checked;
+  localStorage.setItem("subScale", view.scale);
+  localStorage.setItem("targetOnly", view.targetOnly ? "1" : "0");
+  applyView(document.body);
+  if (pipWin) applyView(pipWin.document.body);
+}
+
+$("#sub-scale").value = view.scale;
+$("#target-only").checked = view.targetOnly;
+applyView(document.body);
+$("#sub-scale").addEventListener("input", setView);
+$("#target-only").addEventListener("change", setView);
+
+// 匯出 SRT（B2）：停止後顯示下載連結；log 是 runs/<檔名>.jsonl
+function showSrt(log) {
+  const name = encodeURIComponent(log.split("/").pop());
+  $("#srt-target").href = `/api/srt/${name}`;
+  $("#srt-bilingual").href = `/api/srt/${name}?bilingual=1`;
+  $("#srt").hidden = false;
 }
 
 async function togglePip() {
@@ -210,6 +247,7 @@ $("#toggle").addEventListener("click", () => {
   if (state === "idle") {
     const lang = document.querySelector('input[name="lang"]:checked').value;
     $("#history").replaceChildren();
+    $("#srt").hidden = true;
     ws.send(JSON.stringify({ type: "start", lang }));
   } else {
     ws.send(JSON.stringify({ type: "stop" }));

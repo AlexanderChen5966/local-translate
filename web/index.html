@@ -28,7 +28,16 @@
         <input type="checkbox" id="tts"> 配音</label>
       <button id="pip" type="button" class="secondary" hidden
         title="開一個永遠在最上層的小視窗顯示目前字幕，可以拖到 YouTube 上面（只有 Chrome、Edge 支援）">浮動字幕</button>
+      <span class="view">
+        <label title="目前字幕和浮動字幕的字級">字級
+          <input type="range" id="sub-scale" min="0.6" max="1.8" step="0.1" value="1"></label>
+        <label title="目前字幕和浮動字幕不顯示原文（歷史字幕照常顯示）">
+          <input type="checkbox" id="target-only"> 只顯示譯文</label>
+      </span>
     </section>
+
+    <p id="srt" class="srt" hidden>字幕檔：<a id="srt-target">下載 SRT（只有譯文）</a>
+      <a id="srt-bilingual">下載 SRT（譯文＋原文）</a></p>
 
     <section id="current" class="current empty" aria-live="polite">
       <p class="target">按「開始」，然後在瀏覽器播放影片</p>

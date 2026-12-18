@@ -4,6 +4,7 @@ lt-web                 啟動後打開 http://127.0.0.1:8765
 YouTube 照常在瀏覽器播放，這裡從 BlackHole 即時錄音、翻譯，把字幕推到網頁。
 
 「模型與環境」頁用 /api/...（見 create_app）。
+GET /api/srt/<紀錄檔名>.jsonl[?bilingual=1]：執行紀錄轉 SRT 下載（停止後字幕頁顯示連結）。
 
 WebSocket /ws
   網頁 → 後端：{"type": "start", "lang": "en"}、{"type": "stop"}、{"type": "tts", "on": true|false}
@@ -25,10 +26,11 @@ from contextlib import asynccontextmanager
 
 import httpx
 import uvicorn
-from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 
 from . import env
+from .srt import read_log, to_srt
 from .tts import list_voices
 from .tts.speaker import Speaker
 
@@ -313,6 +315,17 @@ def create_app(device: str = "BlackHole") -> FastAPI:
     def audio_beep() -> dict:
         need_idle("測試")  # 翻譯時 BlackHole 正在錄音
         return run(env.beep_test, hub.device)
+
+    @app.get("/api/srt/{name}")
+    def get_srt(name: str, bilingual: bool = False) -> Response:
+        """把 runs/<name> 的執行紀錄轉成 SRT 下載（B2）。只接受 runs/ 底下的 .jsonl 檔名。"""
+        runs = ROOT / "runs"
+        path = runs / name
+        if not name.endswith(".jsonl") or path.parent != runs or not path.is_file():
+            raise HTTPException(404, "找不到這份執行紀錄")
+        out = path.stem + (".bilingual.srt" if bilingual else ".srt")
+        return Response(to_srt(read_log(path), bilingual), media_type="application/x-subrip; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{out}"'})
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:
