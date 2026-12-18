@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import gc
+
+import mlx.core as mx
 import mlx_whisper
 import numpy as np
+from mlx_whisper.transcribe import ModelHolder
 
 from .base import AsrResult, check_hallucination
 
@@ -12,6 +16,13 @@ class MlxWhisperASR:
         self.name = f"mlx_whisper:{model.split('/')[-1]}"
         # 先跑一次 1 秒靜音，把模型載入記憶體（預熱）
         mlx_whisper.transcribe(np.zeros(16000, dtype=np.float32), path_or_hf_repo=model, language="en")
+
+    def unload(self) -> None:
+        """mlx-whisper 把模型存在全域的 ModelHolder，要清掉才會釋放記憶體。"""
+        if ModelHolder.model_path == self.model:
+            ModelHolder.model, ModelHolder.model_path = None, None
+        gc.collect()
+        mx.clear_cache()
 
     def transcribe(self, audio: np.ndarray, language: str) -> AsrResult:
         r = mlx_whisper.transcribe(

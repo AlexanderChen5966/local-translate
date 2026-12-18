@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 from concurrent.futures import ThreadPoolExecutor
 
 import mlx.core as mx
@@ -21,6 +22,12 @@ class ParakeetASR:
         self._thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="parakeet")
         self.model = self._thread.submit(from_pretrained, model).result()
         self.transcribe(np.zeros(16000, dtype=np.float32), "")  # 預熱
+
+    def unload(self) -> None:
+        self.model = None
+        gc.collect()
+        self._thread.submit(mx.clear_cache).result()
+        self._thread.shutdown()
 
     def transcribe(self, audio: np.ndarray, language: str) -> AsrResult:
         return self._thread.submit(self._transcribe, audio).result()

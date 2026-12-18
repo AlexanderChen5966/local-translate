@@ -1,0 +1,176 @@
+// 字幕頁：連 WebSocket、開始／停止、顯示字幕（修正的句子直接取代舊的那行）
+"use strict";
+
+const $ = (sel) => document.querySelector(sel);
+const STATE_TEXT = { idle: "待命", loading: "載入模型中…", running: "翻譯中", stopping: "停止中…" };
+
+let ws = null;
+let state = "idle";
+
+function fmtTime(s) {
+  const m = Math.floor(s / 60);
+  return `${String(m).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+}
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => setConn(true);
+  ws.onclose = () => {
+    setConn(false);
+    setState("idle");
+    setTimeout(connect, 2000); // 後端重啟後自動重連
+  };
+  ws.onmessage = (ev) => handle(JSON.parse(ev.data));
+}
+
+function setConn(on) {
+  const el = $("#conn");
+  el.textContent = on ? "已連線" : "未連線";
+  el.className = `pill ${on ? "on" : "off"}`;
+  $("#toggle").disabled = !on;
+  $("#tts").disabled = !on;
+}
+
+function setState(s, lang, tts) {
+  state = s;
+  if (tts !== undefined) $("#tts").checked = tts;
+  $("#state").textContent = STATE_TEXT[s] ?? s;
+  const btn = $("#toggle");
+  const active = s !== "idle";
+  btn.textContent = active ? "停止" : "開始";
+  btn.classList.toggle("stop", active);
+  btn.disabled = s === "stopping" || ws?.readyState !== WebSocket.OPEN;
+  document.querySelectorAll('input[name="lang"]').forEach((r) => {
+    r.disabled = active;
+    if (lang && active) r.checked = r.value === lang;
+  });
+}
+
+function handle(msg) {
+  switch (msg.type) {
+    case "state":
+      setState(msg.state, msg.lang, msg.tts);
+      break;
+    case "tts":
+      showTts(msg);
+      break;
+    case "log":
+      addLog(msg.msg, msg.kind);
+      break;
+    case "segment":
+      showSegment(msg);
+      break;
+    case "summary": {
+      const avg = msg.lag_avg_s != null ? `，平均落後 ${msg.lag_avg_s}s、最多 ${msg.lag_max_s}s` : "";
+      addLog(`完成：${msg.segments} 段（略過 ${msg.dropped}）${avg}；紀錄 ${msg.log}`);
+      break;
+    }
+  }
+}
+
+function addLog(text, kind = "info") {
+  const li = document.createElement("li");
+  li.className = kind;
+  li.textContent = `${new Date().toLocaleTimeString("zh-TW", { hour12: false })}  ${text}`;
+  $("#logs").prepend(li);
+}
+
+function showSegment(s) {
+  const li = document.createElement("li");
+  li.dataset.id = s.id;
+  if (s.dropped) li.classList.add("dropped");
+  if (s.revises != null) li.classList.add("revised");
+
+  const time = document.createElement("span");
+  time.className = "time";
+  time.textContent = fmtTime(s.start);
+  const target = document.createElement("span");
+  target.className = "target";
+  target.textContent = s.dropped ? `（略過：${s.dropped}）` : s.target;
+  const lag = document.createElement("span");
+  lag.className = "lag";
+  lag.textContent = s.lag != null ? `落後 ${s.lag.toFixed(1)}s` : "";
+  const source = document.createElement("span");
+  source.className = "source";
+  source.textContent = s.source;
+  li.append(time, target, lag, source);
+  if (!s.dropped) {
+    const replay = document.createElement("button");
+    replay.type = "button";
+    replay.className = "replay";
+    replay.textContent = "▶";
+    replay.title = "重播這句的配音";
+    replay.setAttribute("aria-label", "重播這句的配音");
+    replay.addEventListener("click", () => replaySentence(s.target));
+    li.append(replay);
+  }
+
+  const old = s.revises != null && $(`#history li[data-id="${s.revises}"]`);
+  if (old) old.replaceWith(li);
+  else $("#history").prepend(li);
+
+  if (s.dropped) return; // 略過的片段不蓋掉目前的字幕
+  const cur = $("#current");
+  cur.classList.remove("empty");
+  cur.querySelector(".target").textContent = s.target;
+  cur.querySelector(".source").textContent = s.source;
+  cur.querySelector(".meta").textContent =
+    `${fmtTime(s.start)}–${fmtTime(s.end)}` +
+    (s.lag != null ? `｜落後 ${s.lag.toFixed(1)} 秒` : "") +
+    (s.revises != null ? "｜↻ 修正上一句" : "");
+}
+
+// 配音狀態標在歷史字幕那一行的最前面
+const TTS_MARK = {
+  queued: ["…", "等著念"], playing: ["🔊", "念到這句"], done: ["✓", "念完了"],
+  dropped: ["✕", "排太多句，這句沒念"], skipped: ["✕", "配音關閉或停止，沒念"],
+  replaced: ["↻", "改念修正後的句子"], error: ["!", "配音失敗，看訊息區"],
+};
+
+function showTts(m) {
+  if (typeof m.id === "string") return; // 試聽、重播不標在字幕上
+  const li = $(`#history li[data-id="${m.id}"]`);
+  if (!li) return;
+  let mark = li.querySelector(".tts");
+  if (!mark) {
+    mark = document.createElement("span");
+    mark.className = "tts";
+    li.prepend(mark);
+  }
+  const [icon, text] = TTS_MARK[m.status] ?? ["?", m.status];
+  mark.textContent = icon;
+  mark.title = m.status === "playing"
+    ? `${text}：合成 ${m.synth}s、長 ${m.duration}s${m.speed !== 1 ? `、${m.speed} 倍速` : ""}`
+    : text;
+  mark.dataset.status = m.status;
+}
+
+async function replaySentence(text) {
+  try {
+    const r = await fetch("/api/tts/say", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (!r.ok) addLog(`重播失敗：${(await r.json().catch(() => ({}))).detail ?? r.status}`, "error");
+  } catch {
+    addLog("重播失敗：連不到後端", "error");
+  }
+}
+
+$("#tts").addEventListener("change", (e) => {
+  ws.send(JSON.stringify({ type: "tts", on: e.target.checked }));
+});
+
+$("#toggle").addEventListener("click", () => {
+  if (state === "idle") {
+    const lang = document.querySelector('input[name="lang"]:checked').value;
+    $("#history").replaceChildren();
+    ws.send(JSON.stringify({ type: "start", lang }));
+  } else {
+    ws.send(JSON.stringify({ type: "stop" }));
+  }
+});
+
+setConn(false);
+connect();

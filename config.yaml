@@ -30,4 +30,10 @@ vad:
   long_segment_s: 5.0        # 一段超過這個長度後……
   long_silence_ms: 200       # ……停頓這麼久就可以切，
   dip_prob: 0.5              # ……或人聲機率一掉到這個值以下就切（新聞主播幾乎不停頓）
-# tts: 第二階段再加
+tts:                         # 配音（網頁的「配音」開關打開時才合成）
+  engine: kokoro             # kokoro 或 say（macOS 內建）
+  voice: zf_001              # kokoro：zf_001 這種編號的是 v1.1-zh（念得出夾雜的英文）、zf_xiaobei 這種是 v1.0；say：Meijia 等
+  output_device: ""          # 播到哪個裝置；空白＝系統預設輸出（是多重輸出裝置時，改用之前看到的實體預設輸出；實際用哪個看「模型與環境」頁）
+  speedup_after: 2           # 連這句在內排隊超過幾句，就念快一點
+  speedup: 1.2
+  max_queue: 4               # 排隊超過幾句就丟掉最舊的

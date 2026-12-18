@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>地端語音翻譯</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>地端語音翻譯</h1>
+    <nav class="tabs" role="tablist">
+      <button type="button" role="tab" data-page="subs" aria-selected="true">字幕</button>
+      <button type="button" role="tab" data-page="env" aria-selected="false">模型與環境</button>
+    </nav>
+    <span id="conn" class="pill off">未連線</span>
+  </header>
+
+  <main id="page-subs">
+    <section class="controls">
+      <div class="lang" role="radiogroup" aria-label="影片語言">
+        <label><input type="radio" name="lang" value="en" checked> 英文</label>
+        <label><input type="radio" name="lang" value="ja"> 日文</label>
+      </div>
+      <button id="toggle" type="button">開始</button>
+      <span id="state" class="state">待命</span>
+      <label class="tts-switch" title="翻好的句子由後端念出來，直接播到耳機或喇叭（不經過 BlackHole）">
+        <input type="checkbox" id="tts"> 配音</label>
+    </section>
+
+    <section id="current" class="current empty" aria-live="polite">
+      <p class="target">按「開始」，然後在瀏覽器播放影片</p>
+      <p class="source"></p>
+      <p class="meta"></p>
+    </section>
+
+    <section class="history">
+      <h2>歷史字幕</h2>
+      <ol id="history"></ol>
+    </section>
+
+    <section class="logs">
+      <h2>訊息</h2>
+      <ul id="logs"></ul>
+    </section>
+  </main>
+
+  <main id="page-env" hidden>
+    <p id="env-busy" class="notice" hidden>翻譯進行中：卸載、關閉和測試要先停止翻譯。</p>
+
+    <section class="card" id="env-ollama">
+      <h2>Ollama（翻譯）</h2>
+      <p class="status"></p>
+      <ul class="detail"></ul>
+      <div class="actions">
+        <button type="button" data-act="ollama/start">啟動</button>
+        <button type="button" data-act="ollama/load">預先載入翻譯模型</button>
+        <button type="button" data-act="ollama/unload" class="secondary">卸載翻譯模型</button>
+        <button type="button" data-act="ollama/stop" class="secondary">關閉 Ollama</button>
+      </div>
+    </section>
+
+    <section class="card" id="env-asr">
+      <h2>ASR 模型（語音辨識）</h2>
+      <p class="hint">列出 Hugging Face 快取裡已下載的模型。換模型會寫回 config.yaml，下次按「開始」時生效。</p>
+      <div class="field"><label for="asr-en">英文</label><select id="asr-en" data-lang="en"></select></div>
+      <div class="field"><label for="asr-ja">日文</label><select id="asr-ja" data-lang="ja"></select></div>
+      <p class="status"></p>
+      <div class="actions">
+        <button type="button" data-act="asr/unload" class="secondary">卸載 ASR</button>
+      </div>
+    </section>
+
+    <section class="card" id="env-tts">
+      <h2>配音（TTS）</h2>
+      <p class="hint">在字幕頁打開「配音」才會合成。配音直接播到下面選的裝置，不經過 BlackHole，所以不會被錄回去再翻一次。
+        改完下一句就生效，會寫回 config.yaml。</p>
+      <div class="field"><label for="tts-voice">聲音</label><select id="tts-voice" data-key="voice"></select></div>
+      <div class="field"><label for="tts-device">播到</label><select id="tts-device" data-key="output_device"></select></div>
+      <p class="status"></p>
+      <div class="actions">
+        <button type="button" data-act="tts/test">試聽</button>
+        <button type="button" data-act="tts/unload" class="secondary">卸載 TTS</button>
+      </div>
+    </section>
+
+    <section class="card" id="env-audio">
+      <h2>BlackHole（擷取電腦的聲音）</h2>
+      <ul class="detail"></ul>
+      <div class="actions">
+        <button type="button" data-act="audio/beep">測試錄音（會播一聲提示音）</button>
+      </div>
+      <p class="result"></p>
+    </section>
+
+    <p class="env-foot"><button type="button" id="env-refresh" class="secondary">重新整理</button>
+      <span id="env-updated"></span><span id="env-msg" aria-live="polite"></span></p>
+  </main>
+
+  <script src="app.js"></script>
+  <script src="env.js"></script>
+</body>
+</html>

@@ -33,3 +33,5 @@ class ASR(Protocol):
     name: str
 
     def transcribe(self, audio: np.ndarray, language: str) -> AsrResult: ...
+
+    def unload(self) -> None: ...  # 釋放模型佔用的記憶體

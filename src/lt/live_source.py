@@ -6,6 +6,7 @@ macOS 沒辦法直接錄「喇叭正在播的聲音」，所以：
 from __future__ import annotations
 
 import queue
+import threading
 import time
 from typing import Iterator
 
@@ -33,17 +34,23 @@ def to_chunks(blocks: Iterator[np.ndarray], in_rate: int) -> Iterator[tuple[floa
     resampler = soxr.ResampleStream(in_rate, SAMPLE_RATE, 1, dtype="float32")
     buf = np.zeros(0, dtype=np.float32)
     done = 0  # 已送出的取樣數
-    for block in blocks:
-        mono = block.mean(axis=1) if block.ndim == 2 else block
-        buf = np.concatenate([buf, resampler.resample_chunk(mono.astype(np.float32))])
-        while len(buf) >= CHUNK:
-            yield done / SAMPLE_RATE, buf[:CHUNK]
-            buf = buf[CHUNK:]
-            done += CHUNK
+    try:
+        for block in blocks:
+            mono = block.mean(axis=1) if block.ndim == 2 else block
+            buf = np.concatenate([buf, resampler.resample_chunk(mono.astype(np.float32))])
+            while len(buf) >= CHUNK:
+                yield done / SAMPLE_RATE, buf[:CHUNK]
+                buf = buf[CHUNK:]
+                done += CHUNK
+    finally:
+        if hasattr(blocks, "close"):
+            blocks.close()  # 停止時立刻關掉錄音裝置，不等垃圾回收
 
 
-def live_blocks(device: int, stats: dict) -> Iterator[np.ndarray]:
-    """開啟輸入裝置，持續產生錄到的聲音區塊。stats 會記錄音量，用來提示「沒收到聲音」。"""
+def live_blocks(device: int, stats: dict, stop: threading.Event | None = None) -> Iterator[np.ndarray]:
+    """開啟輸入裝置，持續產生錄到的聲音區塊。stats 會記錄音量，用來提示「沒收到聲音」。
+
+    stop 設定後就結束；裝置沒送聲音過來時也每 0.2 秒檢查一次，才不會卡住停不下來。"""
     info = sd.query_devices(device)
     rate = int(info["default_samplerate"])
     channels = min(2, info["max_input_channels"])
@@ -58,13 +65,17 @@ def live_blocks(device: int, stats: dict) -> Iterator[np.ndarray]:
     stats.update(rate=rate, channels=channels, name=info["name"], peak=0.0)
     with sd.InputStream(device=device, samplerate=rate, channels=channels,
                         dtype="float32", blocksize=rate // 50, callback=callback):  # 每 20 ms 一塊
-        while True:
-            block = q.get()
+        while not (stop and stop.is_set()):
+            try:
+                block = q.get(timeout=0.2)
+            except queue.Empty:
+                continue
             stats["peak"] = max(stats["peak"], float(np.abs(block).max()))
             yield block
 
 
-def live_chunks(device_name: str, stats: dict) -> Iterator[tuple[float, np.ndarray]]:
+def live_chunks(device_name: str, stats: dict,
+                stop: threading.Event | None = None) -> Iterator[tuple[float, np.ndarray]]:
     device = find_input_device(device_name)
     rate = int(sd.query_devices(device)["default_samplerate"])
-    return to_chunks(live_blocks(device, stats), rate)
+    return to_chunks(live_blocks(device, stats, stop), rate)
