@@ -13,6 +13,7 @@ translate:
   temperature: 0.2
   num_predict: 256
   keep_alive: 30m
+  stream: true               # 譯文逐字出現（D4，網頁才有）：翻譯中一邊收一邊顯示；false＝整句翻完才顯示
 merge:                       # 前一段沒講完時，下一段到了就合起來重翻、取代前一句
   enabled: true
   max_segments: 3            # 最多合併三段（D2 切得短，兩段常接不回半句；再多會越翻越長）

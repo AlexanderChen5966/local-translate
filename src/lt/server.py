@@ -14,6 +14,8 @@ WebSocket /ws
               added／added_source：合併句開頭和上一句相同時是後面新增的部分，否則 null）
               {"type": "source", "id", "start", "end", "source", "revises", "added_source"}（D3：辨識完先送原文，
               譯文翻好再送同 id 的 segment）
+              {"type": "partial", "id", "target"}（D4：翻譯中目前翻到的譯文，合併句是「…新增部分」；
+              config 的 translate.stream 打開才有）
               {"type": "summary", ...}
               {"type": "tts", "id": ..., "status": "queued|playing|done|dropped|replaced|skipped|error", ...}
               （playing 時有 speed、synth、duration；念的是精簡版時另有 spoken、condense）
@@ -33,7 +35,7 @@ from fastapi import Body, FastAPI, HTTPException, Response, WebSocket, WebSocket
 from fastapi.staticfiles import StaticFiles
 
 from . import env
-from .textdiff import added_part
+from .textdiff import added_part, is_prefix
 from .srt import read_log, to_srt
 from .tts import list_voices
 from .tts.speaker import Speaker
@@ -142,6 +144,19 @@ class Hub:
         self.send({"type": "source", "id": s.id, "start": s.start, "end": s.end, "source": s.source,
                    "revises": s.revises, "added_source": added_source})
 
+    def on_partial(self, s, text: str) -> None:
+        """譯文逐字出現（D4）：送目前要顯示的譯文。合併句還沒翻超過上一句時先不送（畫面繼續顯示原文）。"""
+        if s.revises is not None and s.revises in self.shown:
+            old = self.shown[s.revises][1]
+            added = added_part(old, text)
+            if added is not None:
+                if not added:
+                    return
+                text = f"…{added}"
+            elif is_prefix(text, old):
+                return
+        self.send({"type": "partial", "id": s.id, "target": text})
+
     def on_segment(self, s) -> None:
         # 合併重翻（D1）：開頭和上一句相同時，目前字幕只顯示新增部分、配音只念新增部分
         added = added_source = None
@@ -198,7 +213,7 @@ class Hub:
             self.speaker.condense = getattr(translator, "condense", None)  # 配音精簡版（config 的 tts.condense）
             self.speaker.reset_stats()
             self.shown.clear()
-            summary = session.run(asr, translator, self.on_segment, stop, self.on_source)
+            summary = session.run(asr, translator, self.on_segment, stop, self.on_source, self.on_partial)
             self.send({**summary, "log": str(session.out_path.relative_to(ROOT))})
             if msg := self.speaker.summary():
                 self.log(msg)

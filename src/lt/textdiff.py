@@ -28,3 +28,10 @@ def added_part(old: str, new: str) -> str | None:
                 rest = rest[1:]
             return rest
     return None
+
+
+def is_prefix(part: str, full: str) -> bool:
+    """part 是 full 的開頭（忽略標點和空白）。串流中的合併句還沒翻超過上一句時用（D4）。"""
+    a = [c for c in part if not _skip(c)]
+    b = [c for c in full if not _skip(c)]
+    return b[:len(a)] == a

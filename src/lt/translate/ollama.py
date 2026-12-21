@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import json
 import re
+import time
+from typing import Callable
 
 import httpx
 import opencc
@@ -52,6 +55,7 @@ class OllamaTranslator:
         # 只修正簡體字，不換用語：s2twp 會把繁體的「對象」換成「物件」，反而出錯
         self.s2t = opencc.OpenCC("s2t")
         self.to_tw = opencc.OpenCC("s2tw")
+        self.stream = cfg.get("stream", False)  # 譯文逐字出現（D4）：有傳 on_partial 時才串流
         self.client = httpx.Client(timeout=60)
         self._chat("hello")  # 預熱：把模型載入記憶體
 
@@ -67,6 +71,40 @@ class OllamaTranslator:
         })
         r.raise_for_status()
         return r.json()["message"]["content"]
+
+    def _chat_stream(self, user: str, on_text: Callable[[str], None], every_s: float = 0.1) -> str:
+        """串流模式（D4）：每 every_s 秒把目前收到的整段文字交給 on_text，回傳完整的回覆。"""
+        acc, last = "", 0.0
+        with self.client.stream("POST", self.url, json={
+            "model": self.model,
+            "stream": True,
+            "think": False,
+            "keep_alive": self.keep_alive,
+            "options": self.options,
+            "messages": [{"role": "system", "content": self.system},
+                         {"role": "user", "content": user}],
+        }) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line:
+                    continue
+                d = json.loads(line)
+                acc += d.get("message", {}).get("content", "")
+                if d.get("done"):
+                    break
+                now = time.monotonic()
+                if now - last >= every_s:
+                    last = now
+                    on_text(acc)
+        return acc
+
+    def _clean_partial(self, out: str) -> str:
+        """還沒翻完的譯文：去掉前綴、修正簡體字。太短時可能是前綴的開頭（「譯文：」），先不顯示。"""
+        out = out.lstrip()
+        if len(out) < 3:
+            return ""
+        cleaned = PREFIX_RE.sub("", out).lstrip("「\"'")
+        return self.to_tw.convert(cleaned) if self.s2t.convert(cleaned) != cleaned else cleaned
 
     def build_prompt(self, text: str, context: list[tuple[str, str]], previous: str | None = None,
                      follows: tuple[str, str] | None = None, incomplete: bool = False) -> str:
@@ -120,8 +158,16 @@ class OllamaTranslator:
         return self._clean(out, [])
 
     def translate(self, text: str, context: list[tuple[str, str]], previous: str | None = None,
-                  follows: tuple[str, str] | None = None, incomplete: bool = False) -> TranslateResult:
-        out = self._chat(self.build_prompt(text, context, previous, follows, incomplete)).strip()
+                  follows: tuple[str, str] | None = None, incomplete: bool = False,
+                  on_partial: Callable[[str], None] | None = None) -> TranslateResult:
+        prompt = self.build_prompt(text, context, previous, follows, incomplete)
+        if self.stream and on_partial:
+            def emit(acc: str) -> None:
+                if partial := self._clean_partial(acc):
+                    on_partial(partial)
+            out = self._chat_stream(prompt, emit).strip()
+        else:
+            out = self._chat(prompt).strip()
         notes = []
         cleaned = self._clean(out, notes)
         return TranslateResult(cleaned, notes)

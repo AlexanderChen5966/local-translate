@@ -60,6 +60,9 @@ function handle(msg) {
     case "source":
       showSource(msg);
       break;
+    case "partial":
+      showPartial(msg);
+      break;
     case "segment":
       showSegment(msg);
       break;
@@ -114,6 +117,7 @@ function showSegment(s) {
   else $("#history").prepend(li);
 
   if (s.dropped) return; // 略過的片段不蓋掉目前的字幕
+  if (pending?.id === s.id) pending = null;
   const cur = $("#current");
   cur.classList.remove("empty");
   cur.querySelector(".target").classList.remove("pending");
@@ -129,7 +133,10 @@ function showSegment(s) {
 }
 
 // 先顯示原文（D3）：辨識完就把原文放在譯文的位置（淡色，「只顯示譯文」時也看得到），譯文到了再換掉
+let pending = null; // 還沒翻完的那段：{ id, source }（D3、D4）
+
 function showSource(s) {
+  pending = { id: s.id, source: s.revises != null && s.added_source ? `…${s.added_source}` : s.source };
   const cur = $("#current");
   cur.classList.remove("empty");
   const target = cur.querySelector(".target");
@@ -137,6 +144,17 @@ function showSource(s) {
   target.textContent = s.revises != null && s.added_source ? `…${s.added_source}` : s.source;
   cur.querySelector(".source").textContent = "";
   cur.querySelector(".meta").textContent = `${fmtTime(s.start)}–${fmtTime(s.end)}｜翻譯中…`;
+  syncPip();
+}
+
+// 譯文逐字出現（D4）：翻譯中收到目前翻到的譯文，原文移回下面那行
+function showPartial(p) {
+  if (pending?.id !== p.id) return;
+  const cur = $("#current");
+  const target = cur.querySelector(".target");
+  target.classList.remove("pending");
+  target.textContent = p.target;
+  cur.querySelector(".source").textContent = pending.source;
   syncPip();
 }
 
