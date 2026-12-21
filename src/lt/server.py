@@ -12,6 +12,8 @@ WebSocket /ws
               {"type": "log", "kind": "info|warn|error", "msg": ...}
               {"type": "segment", ...Segment 的欄位, "added", "added_source"}（revises 不是 null 時要取代那一句；
               added／added_source：合併句開頭和上一句相同時是後面新增的部分，否則 null）
+              {"type": "source", "id", "start", "end", "source", "revises", "added_source"}（D3：辨識完先送原文，
+              譯文翻好再送同 id 的 segment）
               {"type": "summary", ...}
               {"type": "tts", "id": ..., "status": "queued|playing|done|dropped|replaced|skipped|error", ...}
               （playing 時有 speed、synth、duration；念的是精簡版時另有 spoken、condense）
@@ -132,6 +134,14 @@ class Hub:
             self.log("配音關閉")
         self.send(self.state_msg())
 
+    def on_source(self, s) -> None:
+        """先顯示原文（D3）：辨識完就送，譯文翻好再用 segment 取代。"""
+        added_source = None
+        if s.revises is not None and s.revises in self.shown:
+            added_source = added_part(self.shown[s.revises][0], s.source)
+        self.send({"type": "source", "id": s.id, "start": s.start, "end": s.end, "source": s.source,
+                   "revises": s.revises, "added_source": added_source})
+
     def on_segment(self, s) -> None:
         # 合併重翻（D1）：開頭和上一句相同時，目前字幕只顯示新增部分、配音只念新增部分
         added = added_source = None
@@ -188,7 +198,7 @@ class Hub:
             self.speaker.condense = getattr(translator, "condense", None)  # 配音精簡版（config 的 tts.condense）
             self.speaker.reset_stats()
             self.shown.clear()
-            summary = session.run(asr, translator, self.on_segment, stop)
+            summary = session.run(asr, translator, self.on_segment, stop, self.on_source)
             self.send({**summary, "log": str(session.out_path.relative_to(ROOT))})
             if msg := self.speaker.summary():
                 self.log(msg)

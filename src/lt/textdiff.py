@@ -1,13 +1,30 @@
 """合併重翻（D1）用的文字比對：伺服器算字幕要顯示的新增部分，配音佇列算要念的新增部分。"""
 from __future__ import annotations
 
-JOIN_PUNCT = "。，、！？…,.!? \t\n"
+import unicodedata
+
+
+def _skip(c: str) -> bool:
+    """比對時忽略標點和空白（重翻常把「。」改成「，」、拿掉逗號、改全形半形）。"""
+    return c.isspace() or unicodedata.category(c).startswith("P")
 
 
 def added_part(old: str, new: str) -> str | None:
-    """新句開頭就是舊句（不管舊句結尾的標點）時，回傳後面新增的部分（可能是空字串）；
-    開頭被改過（前半句的譯法被修正）回傳 None。譯文、原文都適用。"""
-    head = old.rstrip(JOIN_PUNCT)
-    if not head or not new.startswith(head):
+    """新句開頭就是舊句（忽略標點和空白）時，回傳後面新增的部分（可能是空字串）；
+    開頭用詞被改過（前半句的譯法被修正）回傳 None。譯文、原文都適用。"""
+    want = [c for c in old if not _skip(c)]
+    if not want:
         return None
-    return new[len(head):].lstrip(JOIN_PUNCT)
+    k = 0
+    for i, c in enumerate(new):
+        if _skip(c):
+            continue
+        if c != want[k]:
+            return None
+        k += 1
+        if k == len(want):
+            rest = new[i + 1:]
+            while rest and _skip(rest[0]):
+                rest = rest[1:]
+            return rest
+    return None

@@ -57,6 +57,9 @@ function handle(msg) {
     case "log":
       addLog(msg.msg, msg.kind);
       break;
+    case "source":
+      showSource(msg);
+      break;
     case "segment":
       showSegment(msg);
       break;
@@ -113,6 +116,7 @@ function showSegment(s) {
   if (s.dropped) return; // 略過的片段不蓋掉目前的字幕
   const cur = $("#current");
   cur.classList.remove("empty");
+  cur.querySelector(".target").classList.remove("pending");
   // 合併句（D1）：開頭和上一句相同時只顯示新增部分，前面加「…」表示接著上一句；歷史紀錄仍是整句
   const cont = s.revises != null && s.added != null;
   cur.querySelector(".target").textContent = cont && s.added ? `…${s.added}` : s.target;
@@ -121,6 +125,18 @@ function showSegment(s) {
     `${fmtTime(s.start)}–${fmtTime(s.end)}` +
     (s.lag != null ? `｜落後 ${s.lag.toFixed(1)} 秒` : "") +
     (cont ? "｜↻ 接上一句" : s.revises != null ? "｜↻ 修正上一句" : "");
+  syncPip();
+}
+
+// 先顯示原文（D3）：辨識完就把原文放在譯文的位置（淡色，「只顯示譯文」時也看得到），譯文到了再換掉
+function showSource(s) {
+  const cur = $("#current");
+  cur.classList.remove("empty");
+  const target = cur.querySelector(".target");
+  target.classList.add("pending");
+  target.textContent = s.revises != null && s.added_source ? `…${s.added_source}` : s.source;
+  cur.querySelector(".source").textContent = "";
+  cur.querySelector(".meta").textContent = `${fmtTime(s.start)}–${fmtTime(s.end)}｜翻譯中…`;
   syncPip();
 }
 

@@ -128,9 +128,10 @@ class _Part:
 class Pipeline:
     def __init__(self, asr: ASR, translator: Translator, lang: str, clock: Clock,
                  on_segment: Callable[[Segment], None], context_sentences: int = 3,
-                 merge: MergeConfig | None = None):
+                 merge: MergeConfig | None = None, on_source: Callable[[Segment], None] | None = None):
         self.asr, self.translator, self.lang, self.clock = asr, translator, lang, clock
         self.on_segment = on_segment
+        self.on_source = on_source  # 先顯示原文（D3）：辨識完、翻譯前呼叫，target 還是空的
         self.merge = merge or MergeConfig(enabled=False)
         self.context: deque[tuple[str, str]] = deque(maxlen=context_sentences)
         self.q: queue.Queue[AudioSegment | None] = queue.Queue()
@@ -206,6 +207,8 @@ class Pipeline:
                 follows = self.context[-1]
                 out.notes.append("follows")
 
+        if self.on_source:
+            self.on_source(out)
         incomplete = looks_incomplete(r.text, seg.end - seg.start, self.lang, self.merge)
         t = time.monotonic()
         tr = self.translator.translate(out.source, list(self.context), previous, follows, incomplete)

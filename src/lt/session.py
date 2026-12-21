@@ -79,7 +79,7 @@ class Session:
                 self.audio = self.audio[: int((opts.start + opts.duration) * SAMPLE_RATE)]
 
     def run(self, asr, translator, on_segment: Callable[[Segment], None],
-            stop: threading.Event | None = None) -> dict:
+            stop: threading.Event | None = None, on_source: Callable[[Segment], None] | None = None) -> dict:
         opts, cfg = self.opts, self.cfg
         stop = stop or threading.Event()
         segmenter = Segmenter(**cfg["vad"])
@@ -129,7 +129,7 @@ class Session:
         if opts.no_merge:
             merge.enabled = False
         pipe = Pipeline(asr, translator, opts.lang, clock, handle,
-                        cfg["translate"].get("context_sentences", 3), merge)
+                        cfg["translate"].get("context_sentences", 3), merge, on_source)
         t_begin = time.monotonic()
         pos, warned = opts.start, False
         try:
