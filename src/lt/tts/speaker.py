@@ -7,7 +7,7 @@
 - 依排隊長度調整語速（A3）：連這句在內排隊幾句，就照 speed_by_queue 念快幾倍。
 - 排隊超過 max_queue 句時，丟掉最舊的。
 - 「修正上一句」：上一句還沒開始念（排隊中、合成中、已合成等著播）就換成新的譯文；
-  已經在念或念過的話照樣念新的（會重複前半句）。
+  已經在念或念過的話，新譯文開頭和上一句相同就只念新增的部分（D1），否則整句重念。
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from typing import Callable
 
 import numpy as np
 
+from ..textdiff import added_part
 from . import create_tts
 
 DEFAULT_SPEEDS = {2: 1.1, 3: 1.3}
@@ -51,6 +52,7 @@ class Speaker:
         self.synthesizing: dict | None = None  # 合成中
         self.ready: dict | None = None         # 合成好、等著播
         self.playing: dict | None = None       # 播放中
+        self.started: dict = {}       # 開始念的句子：id → 整句（D1：修正它時只念新增的部分）
         self.gen = 0                  # clear() 一次就加一；舊世代的句子合成完或播到一半就丟掉
         self.cond = threading.Condition()
         self.tts_lock = threading.Lock()  # 合成、載入、卸載不能同時做
@@ -71,11 +73,16 @@ class Speaker:
 
     def submit(self, seg_id, text: str, revises=None) -> None:
         with self.cond:
+            base = None  # 這句前面已經念過的整句（D1：只念新增的部分）
             if revises is not None:
                 for item in self.pending:
                     if item["id"] == revises:
                         self.notify({"type": "tts", "id": revises, "status": "replaced"})
-                        item.update(id=seg_id, text=text)
+                        speech = self._speech(item["base"], text)
+                        if not speech.strip():  # 前面已經念過整句
+                            self.pending.remove(item)
+                            return
+                        item.update(id=seg_id, text=speech, full=text)
                         self.notify({"type": "tts", "id": seg_id, "status": "queued"})
                         return
                 # 合成中或已合成、還沒開始播：作廢，新的排到最前面
@@ -85,17 +92,36 @@ class Speaker:
                         self.notify({"type": "tts", "id": revises, "status": "replaced"})
                         if slot is self.ready:
                             self.ready = None
-                        self.pending.appendleft({"id": seg_id, "text": text, "gen": self.gen})
-                        self.notify({"type": "tts", "id": seg_id, "status": "queued"})
+                        speech = self._speech(slot["base"], text)
+                        if speech.strip():
+                            self.pending.appendleft({"id": seg_id, "text": speech, "full": text,
+                                                     "base": slot["base"], "gen": self.gen})
+                            self.notify({"type": "tts", "id": seg_id, "status": "queued"})
                         self.cond.notify_all()
                         return
-            self.pending.append({"id": seg_id, "text": text, "gen": self.gen})
+                # 已經在念或念過：開頭相同就只念新增的部分（沒有新增就不念），開頭被修正過就整句重念
+                if revises in self.started:
+                    base = self.started[revises]
+                    if added_part(base, text) is None:
+                        base = None
+            speech = self._speech(base, text)
+            if not speech.strip():
+                return
+            self.pending.append({"id": seg_id, "text": speech, "full": text, "base": base, "gen": self.gen})
             self.notify({"type": "tts", "id": seg_id, "status": "queued"})
             while len(self.pending) > self.cfg.get("max_queue", 4):
                 old = self.pending.popleft()
                 self.stats["dropped"] += 1
                 self.notify({"type": "tts", "id": old["id"], "status": "dropped"})
             self.cond.notify_all()
+
+    @staticmethod
+    def _speech(base: str | None, full: str) -> str:
+        """要念的文字：前面念過 base 時只念新增的部分；開頭和 base 不同就念整句。"""
+        if base is None:
+            return full
+        added = added_part(base, full)
+        return full if added is None else added
 
     def clear(self) -> None:
         """清掉排隊和合成好的句子，並中斷正在念的那句。"""
@@ -208,6 +234,9 @@ class Speaker:
                     self.cond.wait()
                 item, self.ready = self.ready, None
                 self.playing = item
+                self.started[item["id"]] = item["full"]
+                while len(self.started) > 8:
+                    del self.started[next(iter(self.started))]
                 device = self.device
                 self.cond.notify_all()  # 讓合成執行緒開始準備下一句
             try:

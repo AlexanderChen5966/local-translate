@@ -10,7 +10,8 @@ WebSocket /ws
   網頁 → 後端：{"type": "start", "lang": "en"}、{"type": "stop"}、{"type": "tts", "on": true|false}
   後端 → 網頁：{"type": "state", "state": "idle|loading|running|stopping", "lang": ..., "tts": true|false}
               {"type": "log", "kind": "info|warn|error", "msg": ...}
-              {"type": "segment", ...Segment 的欄位}（revises 不是 null 時要取代那一句）
+              {"type": "segment", ...Segment 的欄位, "added", "added_source"}（revises 不是 null 時要取代那一句；
+              added／added_source：合併句開頭和上一句相同時是後面新增的部分，否則 null）
               {"type": "summary", ...}
               {"type": "tts", "id": ..., "status": "queued|playing|done|dropped|replaced|skipped|error", ...}
               （playing 時有 speed、synth、duration；念的是精簡版時另有 spoken、condense）
@@ -30,6 +31,7 @@ from fastapi import Body, FastAPI, HTTPException, Response, WebSocket, WebSocket
 from fastapi.staticfiles import StaticFiles
 
 from . import env
+from .textdiff import added_part
 from .srt import read_log, to_srt
 from .tts import list_voices
 from .tts.speaker import Speaker
@@ -55,6 +57,7 @@ class Hub:
         self.asr_key: tuple | None = None
         self.lock = threading.Lock()
         self.tts_on = False
+        self.shown: dict[int, tuple[str, str]] = {}  # 這次執行送出的字幕：id →（原文, 譯文）
         self.speaker = Speaker(self.send, self.log)
         out = env.default_output()  # 記下實體的預設輸出，之後切成多重輸出裝置時配音改播到這裡
         self.physical_output = None if out["multi"] else out["name"]
@@ -130,7 +133,15 @@ class Hub:
         self.send(self.state_msg())
 
     def on_segment(self, s) -> None:
-        self.send({"type": "segment", **s.to_dict()})
+        # 合併重翻（D1）：開頭和上一句相同時，目前字幕只顯示新增部分、配音只念新增部分
+        added = added_source = None
+        if s.revises is not None and s.revises in self.shown:
+            old_source, old_target = self.shown[s.revises]
+            added = added_part(old_target, s.target)
+            added_source = added_part(old_source, s.source)
+        if not s.dropped:
+            self.shown[s.id] = (s.source, s.target)
+        self.send({"type": "segment", **s.to_dict(), "added": added, "added_source": added_source})
         if self.tts_on and not s.dropped and s.target.strip():
             self.speaker.submit(s.id, s.target, s.revises)
 
@@ -176,6 +187,7 @@ class Hub:
                 self.configure_tts()  # 套用最新的設定（聲音、輸出裝置）
             self.speaker.condense = getattr(translator, "condense", None)  # 配音精簡版（config 的 tts.condense）
             self.speaker.reset_stats()
+            self.shown.clear()
             summary = session.run(asr, translator, self.on_segment, stop)
             self.send({**summary, "log": str(session.out_path.relative_to(ROOT))})
             if msg := self.speaker.summary():

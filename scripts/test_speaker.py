@@ -1,8 +1,8 @@
-"""配音佇列的行為測試：用假 TTS、假播放（不出聲、不用模型），約 12 秒跑完。
+"""配音佇列的行為測試：用假 TTS、假播放（不出聲、不用模型），約 17 秒跑完。
 
     uv run python scripts/test_speaker.py
 
-檢查：丟句、加速分級、邊播邊合成、精簡版、修正（排隊中／合成中）、停止。改 tts/speaker.py 後重跑。
+檢查：丟句、加速分級、邊播邊合成、精簡版、修正（排隊中／合成中）、合併只念新增部分（D1）、停止。改 tts/speaker.py 後重跑。
 """
 from __future__ import annotations
 
@@ -89,6 +89,25 @@ def main() -> None:
     check("修正合成中／已合成的句子：21 沒念，改念 22",
           "playing" not in status(21) and status(21)[-1] == "replaced" and status(22)[-1] == "done")
 
+    # 合併重翻（D1）：上一句已經開始念 → 只念新增部分；沒有新增就不念；開頭被改過就整句重念
+    s.submit(40, "合併測試前半句")
+    time.sleep(2)                              # 40 念完
+    s.submit(41, "合併測試前半句。後半句", revises=40)
+    time.sleep(1.5)                            # 41 念完
+    s.submit(50, "甲乙丙丁戊己庚")
+    time.sleep(0.4)                            # 50 開始念，51 只念「辛壬」、排在後面
+    s.submit(51, "甲乙丙丁戊己庚，辛壬", revises=50)
+    s.submit(52, "甲乙丙丁戊己庚，辛壬癸子", revises=51)  # 51 還沒念 → 換成「辛壬癸子」
+    time.sleep(2.5)
+    s.submit(60, "甲乙丙丁戊己庚，辛壬癸子", revises=52)  # 沒有新增
+    s.submit(70, "改過的甲乙丙丁戊己庚", revises=52)      # 開頭被改過
+    time.sleep(2.5)
+    check("合併（D1）：上一句念過，只念新增的「後半句」", playing(41)[1]["duration"] == 3.0)
+    check("合併（D1）：修正排隊中的新增部分，仍只念新增的「辛壬癸子」",
+          status(51)[-1] == "replaced" and playing(52)[1]["duration"] == 4.0)
+    check("合併（D1）：沒有新增就不念", status(60) == [])
+    check("合併（D1）：開頭被改過就整句重念（精簡成七成）", playing(70)[1].get("spoken") == "改過的甲乙丙丁")
+
     # 停止：正在念的中斷、排隊的跳過
     s.submit(30, "清除測試一二三四五")
     s.submit(31, "清除測試二二三四五")
@@ -96,7 +115,7 @@ def main() -> None:
     s.clear()
     time.sleep(1)
     check("停止：正在念的 30 中斷、排隊的 31 跳過", status(30)[-1] == status(31)[-1] == "skipped")
-    check("統計：念完 7 句、丟 2 句", (s.stats["done"], s.stats["dropped"]) == (7, 2))
+    check("統計：念完 12 句、丟 2 句", (s.stats["done"], s.stats["dropped"]) == (12, 2))
     print(s.summary())
     print(f"\n{sum(checks)}/{len(checks)} 通過")
     raise SystemExit(0 if all(checks) else 1)

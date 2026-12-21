@@ -113,12 +113,14 @@ function showSegment(s) {
   if (s.dropped) return; // 略過的片段不蓋掉目前的字幕
   const cur = $("#current");
   cur.classList.remove("empty");
-  cur.querySelector(".target").textContent = s.target;
-  cur.querySelector(".source").textContent = s.source;
+  // 合併句（D1）：開頭和上一句相同時只顯示新增部分，前面加「…」表示接著上一句；歷史紀錄仍是整句
+  const cont = s.revises != null && s.added != null;
+  cur.querySelector(".target").textContent = cont && s.added ? `…${s.added}` : s.target;
+  cur.querySelector(".source").textContent = cont && s.added_source ? `…${s.added_source}` : s.source;
   cur.querySelector(".meta").textContent =
     `${fmtTime(s.start)}–${fmtTime(s.end)}` +
     (s.lag != null ? `｜落後 ${s.lag.toFixed(1)} 秒` : "") +
-    (s.revises != null ? "｜↻ 修正上一句" : "");
+    (cont ? "｜↻ 接上一句" : s.revises != null ? "｜↻ 修正上一句" : "");
   syncPip();
 }
 
